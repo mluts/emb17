@@ -24,7 +24,7 @@
 
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
-
+#include <string.h>
 /* USER CODE END Includes */
 
 /* Private typedef -----------------------------------------------------------*/
@@ -55,9 +55,6 @@
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
-/* NOTE: set before halting so the debugger shows which task overflowed. */
-static volatile const char *overflowed_task_name;
-
 /**
   * @brief  Called by the kernel when a task overflows its stack
   *         (configCHECK_FOR_STACK_OVERFLOW). Overrides the weak dummy in cmsis_os2.c.
@@ -66,12 +63,22 @@ static volatile const char *overflowed_task_name;
   */
 void vApplicationStackOverflowHook(TaskHandle_t xTask, char *pcTaskName)
 {
-  (void)xTask;
-  overflowed_task_name = pcTaskName;
-
-  /* TODO: print pcTaskName over USART1 before halting. */
-
   taskDISABLE_INTERRUPTS();
+
+  /* NOTE: direct transmit, not printf: printf may allocate memory and use the overflowed
+     task's state, neither safe here. */
+
+  /* NOTE: the overflowing task may have been switched out in the middle of a printf,
+     leaving huart1 marked busy; mark it ready so the transmits below are not refused. */
+  huart1.gState = HAL_UART_STATE_READY;
+  __HAL_UNLOCK(&huart1);
+
+  static const char prefix[] = "\r\nSTACK OVERFLOW: ";
+  HAL_UART_Transmit(&huart1, (uint8_t *)prefix, sizeof(prefix) - 1, HAL_MAX_DELAY);
+  HAL_UART_Transmit(&huart1, (uint8_t *)pcTaskName, (uint16_t)strlen(pcTaskName),
+                    HAL_MAX_DELAY);
+  HAL_UART_Transmit(&huart1, (uint8_t *)"\r\n", 2, HAL_MAX_DELAY);
+
   for (;;)
   {
   }
