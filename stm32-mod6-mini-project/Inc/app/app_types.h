@@ -34,6 +34,7 @@ typedef struct
   bool oled_ok;
   bool rtc_ok;
   bool env_ok;
+  bool eeprom_ok;
 } DeviceStatus;
 
 typedef enum
