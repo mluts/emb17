@@ -125,8 +125,11 @@ static bool env_init(void)
 
 static bool eeprom_init(void)
 {
-  if ((AT24C32_Init(&eeprom, &hi2c1, AT24C32_A_PINS) != HAL_OK) ||
-      (logger_init(&app_logger, &eeprom) != HAL_OK))
+  /* NOTE: AT24C32_Init's result is only its readiness probe; logger_init must run even
+     when the EEPROM is absent, so the logger stores "not ready" and every log command
+     reports an error instead of acting on an empty log. */
+  AT24C32_Init(&eeprom, &hi2c1, AT24C32_A_PINS);
+  if (logger_init(&app_logger, &eeprom) != HAL_OK)
   {
     return false;
   }
@@ -195,6 +198,10 @@ void app_init(void)
   }
 
   printf("\r\nrtos-logger boot\r\n");
+
+  /* NOTE: keeps the debug clock running during WFI so the ST-Link stays attached while
+     the core sleeps in tickless idle. */
+  HAL_DBGMCU_EnableDBGSleepMode();
 
   /* NOTE: on I2C init failure every device stays FAIL and boot goes on. */
   if (I2C_Init(&hi2c1, I2C1, I2C_SPEED_HZ) != HAL_OK)

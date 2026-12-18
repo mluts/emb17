@@ -168,10 +168,32 @@ standard names. */
 
 /* IMPORTANT: After 10.3.1 update, Systick_Handler comes from NVIC (if SYS timebase = systick), otherwise from cmsis_os2.c */
 
-#define USE_CUSTOM_SYSTICK_HANDLER_IMPLEMENTATION 0
+/* NOTE: 1 = SysTick_Handler is defined in Src/freertos.c instead of cmsis_os2.c. */
+#define USE_CUSTOM_SYSTICK_HANDLER_IMPLEMENTATION 1
 
 /* USER CODE BEGIN Defines */
 /* Section where parameter definitions can be added (for instance, to override default ones in FreeRTOS.h) */
+
+/* NOTE: tickless idle: when no task is due for at least 2 ticks, the idle task stops
+   SysTick and sleeps (WFI) until the next task deadline or an interrupt. The hooks in
+   Src/app/power.c stop the 1 kHz TIM10 HAL tick around each sleep, which would
+   otherwise wake the core every millisecond. */
+#define configUSE_TICKLESS_IDLE                 1
+#define configEXPECTED_IDLE_TIME_BEFORE_SLEEP   2
+#define configPRE_SLEEP_PROCESSING(x)           app_pre_sleep(&(x))
+#define configPOST_SLEEP_PROCESSING(x)          app_post_sleep(&(x))
+
+#if defined(__ICCARM__) || defined(__CC_ARM) || defined(__GNUC__)
+#ifdef __cplusplus
+extern "C" {
+#endif
+/* uint32_t because TickType_t is not defined yet here; it is uint32_t with 32-bit ticks. */
+void app_pre_sleep(uint32_t *expected_idle_ticks);
+void app_post_sleep(uint32_t *expected_idle_ticks);
+#ifdef __cplusplus
+}
+#endif
+#endif
 /* USER CODE END Defines */
 
 #endif /* FREERTOS_CONFIG_H */
