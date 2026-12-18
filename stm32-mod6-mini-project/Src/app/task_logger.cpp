@@ -5,8 +5,8 @@
 #include "app/app_types.h"
 #include "app/log_record.h"
 
-// HACK: 1 minute for testing; the specified default is 5
-#define LOG_INTERVAL_MIN 1U
+/* Minutes between periodic records. */
+#define LOG_INTERVAL_MIN 5U
 #define LOG_INTERVAL_TICKS pdMS_TO_TICKS(LOG_INTERVAL_MIN * 60U * 1000U)
 
 /* Periodic logging on/off; true after every reset and never stored in the EEPROM. */
@@ -48,6 +48,104 @@ static void write_latest(void)
   }
 }
 
+/* Reads one record under the mutex, which is released again before the next record. */
+static HAL_StatusTypeDef read_record(LogPage page, char out[LOGGER_RECORD_LEN + 1U])
+{
+  HAL_StatusTypeDef status = HAL_TIMEOUT;
+  if (xSemaphoreTake(i2c_mutex, pdMS_TO_TICKS(I2C_MUTEX_TIMEOUT_MS)) == pdTRUE)
+  {
+    status = logger_read(&app_logger, page, out);
+    xSemaphoreGive(i2c_mutex);
+  }
+  return status;
+}
+
+/* Prints every stored record, oldest first, then the count. */
+static void read_all(void)
+{
+  LogPage tail = 0;
+  if (logger_log_tail(&app_logger, &tail) != HAL_OK)
+  {
+    printf("\r\nlog: error: EEPROM not available\r\n");
+    return;
+  }
+
+  const LogPage head = app_logger.head_page;
+  if (tail == head)
+  {
+    printf("\r\nlog empty\r\n");
+    return;
+  }
+
+  printf("\r\n");
+  for (LogPage page = tail; page < head; page++)
+  {
+    char rec[LOGGER_RECORD_LEN + 1U];
+    const HAL_StatusTypeDef status = read_record(page, rec);
+    if (status != HAL_OK)
+    {
+      printf("log: error: EEPROM read failed (HAL status %d)\r\n", (int)status);
+      return;
+    }
+    printf("%.*s\r\n", (int)(LOGGER_RECORD_LEN - 1U), rec);
+  }
+  printf("%lu records\r\n", (unsigned long)(head - tail));
+}
+
+/* NOTE: one mutex take for the whole erase (~1.5 s): the display pauses meanwhile,
+   accepted because erase is rare and deliberate. */
+static void erase_all(void)
+{
+  HAL_StatusTypeDef status = HAL_TIMEOUT;
+  if (xSemaphoreTake(i2c_mutex, pdMS_TO_TICKS(I2C_MUTEX_TIMEOUT_MS)) == pdTRUE)
+  {
+    status = logger_erase(&app_logger);
+    xSemaphoreGive(i2c_mutex);
+  }
+
+  if (status == HAL_OK)
+  {
+    printf("\r\nlog erased\r\n");
+  }
+  else
+  {
+    printf("\r\nlog: error: erase failed (HAL status %d)\r\n", (int)status);
+  }
+}
+
+/* Logger part of `status`, printed right after the Manager's part. */
+static void print_status(void)
+{
+  printf("logging %s\r\n", enabled ? "on" : "off");
+
+  if (app_logger.eeprom_is_ready != HAL_OK)
+  {
+    printf("log: EEPROM not available\r\n");
+    return;
+  }
+
+  const LogPage head = app_logger.head_page;
+  const LogPage stored = (head < LOG_PAGE_COUNT) ? head : LOG_PAGE_COUNT;
+  printf("sequence %lu, stored %lu\r\n", (unsigned long)head, (unsigned long)stored);
+
+  if (stored == 0U)
+  {
+    printf("last record: none\r\n");
+    return;
+  }
+
+  char rec[LOGGER_RECORD_LEN + 1U];
+  const HAL_StatusTypeDef status = read_record(head - 1U, rec);
+  if (status == HAL_OK)
+  {
+    printf("last record: %.*s\r\n", (int)(LOGGER_RECORD_LEN - 1U), rec);
+  }
+  else
+  {
+    printf("last record: read error (HAL status %d)\r\n", (int)status);
+  }
+}
+
 static void handle(LogCmd cmd)
 {
   switch (cmd)
@@ -65,10 +163,13 @@ static void handle(LogCmd cmd)
     write_latest();
     break;
   case LOG_READ:
+    read_all();
+    break;
   case LOG_ERASE:
+    erase_all();
+    break;
   case LOG_STATUS:
-    /* TODO: read, erase and the logger part of status. */
-    printf("\r\nlogger: not implemented\r\n");
+    print_status();
     break;
   }
 }

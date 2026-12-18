@@ -4,6 +4,7 @@
 #include "app/app.h"
 #include "app/app_rtos.h"
 #include "app/app_types.h"
+#include "app/power.h"
 
 /* Current cycle; Clock/Sensor replies tagged with another seq are stale and dropped. */
 static uint32_t seq;
@@ -75,7 +76,8 @@ static const char *ok_str(bool ok)
   return ok ? "OK" : "FAIL";
 }
 
-/* System part of `status`: the newest published sample and the init results. */
+/* System part of `status`: the newest published sample, the init results and the
+   sleep count. */
 static void print_status(void)
 {
   Snapshot s;
@@ -106,6 +108,7 @@ static void print_status(void)
   printf("devices RTC %s, BME280 %s, OLED %s, EEPROM %s\r\n", ok_str(app_device_status.rtc_ok),
          ok_str(app_device_status.env_ok), ok_str(app_device_status.oled_ok),
          ok_str(app_device_status.eeprom_ok));
+  printf("sleeps %lu\r\n", (unsigned long)app_sleep_count());
 }
 
 /* The Logger finishes forwarded commands and notifies the UART task itself. */

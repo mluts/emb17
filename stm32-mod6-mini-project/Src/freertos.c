@@ -55,6 +55,21 @@
 /* Private application code --------------------------------------------------*/
 /* USER CODE BEGIN Application */
 
+extern void xPortSysTickHandler(void);
+
+/**
+  * @brief  RTOS tick interrupt. Replaces the cmsis_os2.c handler, which reads
+  *         SysTick->CTRL and so clears COUNTFLAG; tickless idle reads that flag after
+  *         each sleep to count the time spent asleep.
+  */
+void SysTick_Handler(void)
+{
+  if (xTaskGetSchedulerState() != taskSCHEDULER_NOT_STARTED)
+  {
+    xPortSysTickHandler();
+  }
+}
+
 /**
   * @brief  Called by the kernel when a task overflows its stack
   *         (configCHECK_FOR_STACK_OVERFLOW). Overrides the weak dummy in cmsis_os2.c.
