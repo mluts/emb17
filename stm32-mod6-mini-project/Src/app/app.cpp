@@ -199,6 +199,10 @@ void app_init(void)
 
   printf("\r\nrtos-logger boot\r\n");
 
+  /* NOTE: without this the ST-Link can't attach after a power-on while the core sleeps
+     in tickless idle; OpenOCD sets the bit itself only once it has attached. */
+  HAL_DBGMCU_EnableDBGSleepMode();
+
   /* NOTE: on I2C init failure every device stays FAIL and boot goes on. */
   if (I2C_Init(&hi2c1, I2C1, I2C_SPEED_HZ) != HAL_OK)
   {
