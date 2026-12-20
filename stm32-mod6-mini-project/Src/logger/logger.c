@@ -1,51 +1,51 @@
 #include "logger/logger.h"
 
-#define LOG_STATUS_MAGIC 0xABAD1DEA
+#include "logger/log_scan.h"
 
-typedef struct {
-  LogPage head_page;
-  uint32_t magic; // should be equal to LOG_STATUS_MAGIC
-} LogStatusDef;
+/* A record starts with its sequence counter modulo 1000 as 3 digits. */
+#define RECORD_NUMBER_DIGITS 3U
 
 #define HAL_GUARD(status)                                                      \
   if (status != HAL_OK) {                                                      \
     return status;                                                             \
   }
 
-/// @brief Save logging state to EEPROM reserved page
-static HAL_StatusTypeDef save_logger_state(LoggerHandleDef *logger) {
-  LogStatusDef log_status = {0};
+/// @brief Read the record number at the start of one ring page
+/// @param number: the number, or LOG_SCAN_BLANK when the page doesn't start
+/// with 3 digits (erased to 0xFF, or not a record)
+static HAL_StatusTypeDef read_number(const LoggerHandleDef *logger,
+                                     uint32_t page, uint16_t *number) {
+  uint8_t digits[RECORD_NUMBER_DIGITS];
 
-  HAL_GUARD(logger->eeprom_is_ready);
-
-  log_status.head_page = logger->head_page;
-  log_status.magic = LOG_STATUS_MAGIC;
-
-  return AT24C32_Write(logger->eeprom, LOG_STATUS_PAGE_ADDR,
-                       (uint8_t *)&log_status, sizeof(log_status));
-}
-
-/// @brief Read logging state from EEPROM reserved page
-static HAL_StatusTypeDef restore_logger_state(LoggerHandleDef *logger) {
-  LogStatusDef log_status = {0};
-  HAL_StatusTypeDef status = HAL_OK;
-
-  HAL_GUARD(logger->eeprom_is_ready);
-
-  status = AT24C32_Read(logger->eeprom, LOG_STATUS_PAGE_ADDR,
-                        (uint8_t *)&log_status, sizeof(log_status));
-
+  HAL_StatusTypeDef status = AT24C32_Read(logger->eeprom, LOG_PAGE_ADDR(page),
+                                          digits, sizeof(digits));
   HAL_GUARD(status);
 
-  // NOTE: a blank EEPROM reads 0xFF, so the magic doesn't match and the log
-  // starts empty
-  if (log_status.magic == LOG_STATUS_MAGIC) {
-    logger->head_page = log_status.head_page;
-  } else {
-    logger->head_page = 0;
+  uint16_t value = 0;
+  for (uint32_t i = 0; i < RECORD_NUMBER_DIGITS; i++) {
+    if ((digits[i] < '0') || (digits[i] > '9')) {
+      *number = LOG_SCAN_BLANK;
+      return HAL_OK;
+    }
+    value = (uint16_t)(value * 10U + (digits[i] - '0'));
   }
 
-  return status;
+  *number = value;
+  return HAL_OK;
+}
+
+/// @brief Find the head from the record numbers of every ring page, so the
+/// head never has to be written to the EEPROM
+static HAL_StatusTypeDef restore_head(LoggerHandleDef *logger) {
+  uint16_t numbers[LOG_PAGE_COUNT];
+
+  for (uint32_t page = 0; page < LOG_PAGE_COUNT; page++) {
+    HAL_StatusTypeDef status = read_number(logger, page, &numbers[page]);
+    HAL_GUARD(status);
+  }
+
+  logger->head_page = log_scan_head(numbers, LOG_PAGE_COUNT);
+  return HAL_OK;
 }
 
 HAL_StatusTypeDef logger_init(LoggerHandleDef *logger,
@@ -56,7 +56,7 @@ HAL_StatusTypeDef logger_init(LoggerHandleDef *logger,
 
   HAL_GUARD(logger->eeprom_is_ready);
 
-  return restore_logger_state(logger);
+  return restore_head(logger);
 }
 
 /// @brief read one record
@@ -93,7 +93,7 @@ HAL_StatusTypeDef logger_append(LoggerHandleDef *logger,
 
   logger->head_page++;
 
-  return save_logger_state(logger);
+  return HAL_OK;
 }
 
 /// @brief Clear all records and restart numbering at 0
@@ -109,7 +109,7 @@ HAL_StatusTypeDef logger_erase(LoggerHandleDef *logger) {
 
   logger->head_page = 0;
 
-  return save_logger_state(logger);
+  return HAL_OK;
 }
 
 /// @brief Return the oldest stored sequence number. Logger data is stored in

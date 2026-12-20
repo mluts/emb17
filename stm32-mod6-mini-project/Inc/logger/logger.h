@@ -13,10 +13,10 @@ extern "C" {
 #define EEPROM_PAGE_SIZE 32U
 #define EEPROM_PAGE_COUNT 128U
 
-/* One record per page; the last page holds the binary logger status. */
+/* One record per page. The ring is 127 pages, not 128: the boot scan rebuilds the
+   counter from page and number, which needs a ring size sharing no factor with 1000.
+   The last page stays unused. */
 #define LOGGER_RECORD_LEN EEPROM_PAGE_SIZE
-#define LOG_STATUS_PAGE_ADDR                                                   \
-  (EEPROM_START_ADDR + (EEPROM_PAGE_COUNT - 1U) * EEPROM_PAGE_SIZE)
 #define LOG_PAGE_COUNT (EEPROM_PAGE_COUNT - 1U)
 #define LOG_PAGE_ADDR(page)                                                    \
   (EEPROM_START_ADDR + ((page) % LOG_PAGE_COUNT) * EEPROM_PAGE_SIZE)
@@ -34,11 +34,11 @@ typedef struct {
   HAL_StatusTypeDef eeprom_is_ready;
 } LoggerHandleDef;
 
-/* Reads the status page; a missing or foreign status starts an empty log. */
+/* Finds head_page from the record numbers on every page; no record means head 0. */
 HAL_StatusTypeDef logger_init(LoggerHandleDef *logger,
                               AT24C32_HandleTypeDef *eeprom);
 
-/* Writes one record at head_page, then advances head_page and saves it. */
+/* Writes one record at head_page, then advances head_page. */
 HAL_StatusTypeDef logger_append(LoggerHandleDef *logger,
                                 const char rec[LOGGER_RECORD_LEN]);
 
@@ -46,7 +46,7 @@ HAL_StatusTypeDef logger_append(LoggerHandleDef *logger,
 HAL_StatusTypeDef logger_read(const LoggerHandleDef *logger, LogPage page,
                               char out[LOGGER_RECORD_LEN + 1U]);
 
-/* Fills every record page with 0xFF and saves head_page = 0. */
+/* Fills every record page with 0xFF and sets head_page = 0. */
 HAL_StatusTypeDef logger_erase(LoggerHandleDef *logger);
 
 HAL_StatusTypeDef logger_log_tail(const LoggerHandleDef *logger, LogPage *tail);
